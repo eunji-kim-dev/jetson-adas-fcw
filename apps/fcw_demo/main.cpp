@@ -317,9 +317,11 @@ int main(int argc, char* argv[]) {
     int8Tuning.calibrator = options.int8Calibrator;
     int8Tuning.shuffleSeed = options.int8ShuffleSeed;
     int8Tuning.fp32Head = options.int8Fp32Head;
+    int8Tuning.fp16Layers = options.int8Fp16Layers;
     if (!options.int8Variant.empty()) {
         std::cout << "[INFO] int8 실험: variant=" << options.int8Variant << " calibrator=" << options.int8Calibrator
-                  << " shuffle_seed=" << options.int8ShuffleSeed << " fp32_head=" << (options.int8Fp32Head ? 1 : 0) << '\n';
+                  << " shuffle_seed=" << options.int8ShuffleSeed << " fp32_head=" << (options.int8Fp32Head ? 1 : 0)
+                  << " fp16_layers=" << (options.int8Fp16Layers.empty() ? "-" : options.int8Fp16Layers) << '\n';
     }
     // --lead-rule cropedge: 검출기 단계 규칙이라 YoloDetector 를 만들 때 넘김 (LeadRuleFlags 에는 안 넣음)
     const bool cropEdgeRule = std::find(options.leadRules.begin(), options.leadRules.end(), "cropedge") != options.leadRules.end();

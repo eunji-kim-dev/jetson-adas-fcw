@@ -99,12 +99,15 @@ public:
  *   - calibrator  : "entropy" (IInt8EntropyCalibrator2, 기본) | "minmax" (IInt8MinMaxCalibrator)
  *   - shuffleSeed : 0 이상이면 calibration 이미지 순서를 이 시드로 섞음 (-1 = 목록 순서 그대로)
  *   - fp32Head    : true 면 검출 헤드(/model.22/) 층을 전부 FP32 로 강제함 (kOBEY_PRECISION_CONSTRAINTS)
+ *   - fp16Layers  : 쉼표로 나눈 층 이름 접두어. 그 이름으로 시작하는 층을 FP16 으로 고정함 (예: "/model.0/,/model.1/")
  */
+
 struct Int8Tuning {
     std::string variant;
     std::string calibrator = "entropy";
     int shuffleSeed = -1;
     bool fp32Head = false;
+    std::string fp16Layers;
 };
 
 /*

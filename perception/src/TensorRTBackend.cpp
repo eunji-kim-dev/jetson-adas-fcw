@@ -244,6 +244,8 @@ std::vector<char> buildEngine(const std::string& modelPath, const std::string& p
 
     // 빌드 중 커널 탐색용 작업 메모리. yolov8n 은 256MB 면 충분함
     config->setMemoryPoolLimit(MemoryPoolType::kWORKSPACE, 256ULL << 20);
+    // 엔진 파일에 층 상세 정보를 남김. 빌드 뒤 층 정밀도를 엔진에서 바로 읽을 수 있음 (새로 빌드하는 엔진에만 적용됨)
+    config->setProfilingVerbosity(ProfilingVerbosity::kDETAILED);
 
     // calibrator 는 buildSerializedNetwork 가 끝날 때까지 살아 있어야 해서 이 함수 범위에 둠
     // Entropy / MinMax 두 종류라 공통 부모(IInt8Calibrator)로 들고, 쓴 장수는 각각의 usedCount() 로 읽음
@@ -331,6 +333,42 @@ std::vector<char> buildEngine(const std::string& modelPath, const std::string& p
 #pragma GCC diagnostic pop
             std::cerr << "[TensorRT] 헤드 FP32 강제: " << forced << " 층 (정수 출력이라 건너뜀: " << skipped << " 층)\n";
             if (forced == 0) throw std::runtime_error("/model.22/ 이름을 가진 층이 없음 — ONNX 층 이름을 확인할 것");
+        }
+
+        // 실험용: 이름이 지정한 접두어로 시작하는 층을 FP16 으로 고정함
+        // 백본 앞쪽 활성화가 INT8 눈금에 가장 민감했음 (11/10 분석: /model.0 출력 하나가 Full 오차 제곱의 절반 이상)
+        if (!tuning.fp16Layers.empty()) {
+            // 쉼표로 나눠 접두어 목록을 만듦
+            std::vector<std::string> prefixes;
+            for (std::size_t begin = 0; begin <= tuning.fp16Layers.size();) {
+                const std::size_t end = std::min(tuning.fp16Layers.find(',', begin), tuning.fp16Layers.size());
+                if (end > begin) prefixes.push_back(tuning.fp16Layers.substr(begin, end - begin));
+                begin = end + 1;
+            }
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+            int forced = 0;
+            for (int i = 0; i < network->getNbLayers(); ++i) {
+                ILayer* layer = network->getLayer(i);
+                const std::string name = layer->getName() ? layer->getName() : "";
+                const bool hit = std::any_of(prefixes.begin(), prefixes.end(),
+                                             [&](const std::string& prefix) { return name.rfind(prefix, 0) == 0; });
+                if (!hit) continue;
+                // 실수 출력이 아닌 층(Int64 상수 등)은 건너뜀 (헤드 FP32 강제와 같은 처리)
+                bool floatOnly = layer->getNbOutputs() > 0;
+                for (int j = 0; j < layer->getNbOutputs(); ++j) {
+                    const DataType t = layer->getOutput(j)->getType();
+                    if (t != DataType::kFLOAT && t != DataType::kHALF) { floatOnly = false; break; }
+                }
+                if (!floatOnly) continue;
+                layer->setPrecision(DataType::kHALF);
+                for (int j = 0; j < layer->getNbOutputs(); ++j) layer->setOutputType(j, DataType::kHALF);
+                ++forced;
+            }
+            config->setFlag(BuilderFlag::kOBEY_PRECISION_CONSTRAINTS);
+#pragma GCC diagnostic pop
+            std::cerr << "[TensorRT] FP16 고정: " << forced << " 층 (" << tuning.fp16Layers << ")\n";
+            if (forced == 0) throw std::runtime_error("FP16 고정 접두어에 맞는 층이 없음: " + tuning.fp16Layers);
         }
     } else if (precision != "fp32") {
         throw std::runtime_error("모르는 정밀도: " + precision + " (fp32 | fp16 | int8)");

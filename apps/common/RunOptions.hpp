@@ -38,6 +38,7 @@
  *   --int8-calibrator <종류>    entropy (기본) | minmax. --int8-variant 와 같이 줘야 함
  *   --int8-shuffle-seed <n>    calibration 이미지 순서를 시드 n 으로 섞음. --int8-variant 와 같이 줘야 함
  *   --int8-fp32-head           검출 헤드(/model.22/) 층을 FP32 로 강제. --int8-variant 와 같이 줘야 함
+ *   --int8-fp16-layers <목록>   이름이 이 접두어로 시작하는 층을 FP16 으로 고정. 쉼표로 이어 줌 (예: /model.0/,/model.1/). --int8-variant 와 같이 줘야 함
  *   --lead-rule <목록>          LEAD 선택·경고 게이트 규칙 플래그. 쉼표로 이어 줌 (예: --lead-rule overlap,gap)
  *                              overlap | history | gap | passby | gate | bonnet | hold | rank | bottom | edge | cropedge | rawconfirm | turn
  *                              turn: passby와 함께 사용함. 기존 LEAD의 passingBy에서 수평 배경 이동을 보정함
@@ -89,6 +90,7 @@ struct RunOptions {
     std::string int8Calibrator = "entropy";  // entropy | minmax
     int int8ShuffleSeed = -1;     // 0 이상이면 calibration 순서 섞음
     bool int8Fp32Head = false;    // 헤드 FP32 강제
+    std::string int8Fp16Layers;   // FP16 으로 고정할 층 이름 접두어 (쉼표 구분)
     std::vector<std::string> leadRules;  // --lead-rule 이름 목록. 비어 있으면 기존 규칙
     // --ttc-mode homography|both (TTR-H 실험). proxy 면 아래 노면 값은 비어 있음
     std::string ttcMode = "proxy";       // proxy | homography | both
@@ -122,7 +124,7 @@ inline void printUsage(const std::string& programName) {
               << " [--crop-model PATH --crop-input HxW]"
               << " [--calib-list TXT] [--crop-calib-list TXT]"
               << " [--camera /dev/videoN] [--threaded-capture]"
-              << " [--int8-variant NAME [--int8-calibrator entropy|minmax] [--int8-shuffle-seed N] [--int8-fp32-head]]"
+              << " [--int8-variant NAME [--int8-calibrator entropy|minmax] [--int8-shuffle-seed N] [--int8-fp32-head] [--int8-fp16-layers LIST]]"
               << " [--lead-rule overlap,history,gap,passby,gate,bonnet,hold,rank,bottom,edge,cropedge,rawconfirm,turn]"
               << " [--ttc-mode proxy|homography|both --road-points x1,y1,...,x4,y4 --road-size W,L"
               << " [--road-res WxH] [--bonnet-y Y] [--road-frame N] [--road-status TEXT] [--d0-m M]]"
@@ -265,6 +267,8 @@ inline bool parseRunOptions(int argc, char* argv[], const std::string& programNa
             if (!takeInt(i, argument, options.int8ShuffleSeed)) return false;
         } else if (argument == "--int8-fp32-head") {
             options.int8Fp32Head = true;
+        } else if (argument == "--int8-fp16-layers") {
+            if (!takeValue(i, argument, options.int8Fp16Layers)) return false;
         } else if (argument == "--lead-rule") {
             std::string text;
             if (!takeValue(i, argument, text)) return false;
@@ -409,9 +413,10 @@ inline bool parseRunOptions(int argc, char* argv[], const std::string& programNa
         return false;
     }
     // int8 실험 옵션은 이름 없이 쓰면 정식 엔진·캐시 파일을 덮어쓰므로 막음
-    const bool hasInt8Experiment = options.int8Calibrator != "entropy" || options.int8ShuffleSeed >= 0 || options.int8Fp32Head;
+    const bool hasInt8Experiment = options.int8Calibrator != "entropy" || options.int8ShuffleSeed >= 0 || options.int8Fp32Head
+        || !options.int8Fp16Layers.empty();
     if (hasInt8Experiment && options.int8Variant.empty()) {
-        std::cerr << "[ERROR] --int8-calibrator / --int8-shuffle-seed / --int8-fp32-head 는 --int8-variant 이름과 같이 줘야 함 (정식 엔진 보호)\n";
+        std::cerr << "[ERROR] --int8-calibrator / --int8-shuffle-seed / --int8-fp32-head / --int8-fp16-layers 는 --int8-variant 이름과 같이 줘야 함 (정식 엔진 보호)\n";
         return false;
     }
     // TTR-H: homography|both 는 노면 4점·크기가 있어야 돎. proxy 에 노면 옵션을 주면 안 쓰이므로 막음 (TTR-H 없이 조용히 돌지 않게)
